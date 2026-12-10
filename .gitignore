@@ -424,3 +424,10 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+
+
+
+
+#Graphical assets with use license but not distribrution license so has to go
+ServiceLogger/Resources/drawable

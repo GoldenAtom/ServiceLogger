@@ -1,7 +1,8 @@
-using Android.Widget;
-using Android.Graphics;
-using Android.Window;
 using Android.Database.Sqlite;
+using Android.Graphics;
+using Android.Views;
+using Android.Widget;
+using Android.Window;
 using System.IO;
 using Path = System.IO.Path;
 
@@ -27,6 +28,7 @@ namespace ServiceLogger
 
         /// Default Colors
         string defaultBackgroundColor = "#4E4E5C";
+        string topBarBackgroundColor = "#FFDD00";
 
         //SQLite
         private SQLiteDatabase? db;
@@ -63,36 +65,124 @@ Email TEXT,
 Adress TEXT,
 Info TEXT
 )
-")
+");
             db!.ExecSQL(@"
 CREATE TABLE IF NOT EXISTS Orders(
 Id INTEGER PRIMARY KEY,
 CustomerId INTEGER NOT NULL,
 Summary TEXT,
 Timestamp INTEGER NOT NULL,
-FOREIGN KEY (CustomerId) REFRENCES Customers(Id)
+FOREIGN KEY (CustomerId) REFERENCES Customers(Id)
 )
-")
+");
             db!.ExecSQL(@"
 CREATE TABLE IF NOT EXISTS Files(
 Id INTEGER PRIMARY KEY,
 OrderId INTEGER NOT NULL,
 FilePath TEXT NOT NULL,
-FOREIGN KEY (OrderId) REFRENCES Orders(Id)
+FOREIGN KEY (OrderId) REFERENCES Orders(Id)
 )
-")
+");
 
             //start at main
             showMainMenu();
 
         }
 
-        LinearLayout MakeBaseLayout()
+
+        // ======== Math helpers n' such ===========
+
+        /// <summary>
+        /// Converts DP to actual pixels
+        /// </summary>
+        /// <param name="value">DP count</param>
+        /// <returns></returns>
+        private int Dp(float value)
+        {
+            return (int)Math.Round(value * Resources!.DisplayMetrics!.Density);
+        }
+
+        // =========================================
+
+
+        /// <summary>
+        /// Makes the background base layout. its mostly there to keep most of the layout definitions in one spot to easily make changes
+        /// </summary>
+        /// <param name="includeTopBar">Wether to generate the top bar for the page or not</param>
+        /// <returns>Returns a linear layout</returns>
+        LinearLayout MakeBaseLayout(bool includeTopBar = true) // make the bacground linear layout
         {
             LinearLayout layout = new LinearLayout(this);
 
             layout.Orientation = Orientation.Vertical;
             layout.SetBackgroundColor(Color.ParseColor(defaultBackgroundColor));
+
+            if (includeTopBar)
+            {
+                layout.AddView(MakeTopBar(CurrentScreen));
+            }
+
+            return layout;
+        }
+
+
+        /// <summary>
+        /// Makes the top navigation bar
+        /// </summary>
+        /// <param name="screen">The screen the top bar belongs to for title and button placement</param>
+        /// <returns>Returns a horizontal linear layout</returns>
+        LinearLayout MakeTopBar(Screen screen) // make top bar for navigation and such
+        {
+            LinearLayout layout = new LinearLayout(this);
+
+            layout.Orientation=Orientation.Horizontal;
+            layout.SetBackgroundColor(Color.ParseColor(topBarBackgroundColor));
+
+
+            TextView title = new TextView(this);
+
+            title.TextSize = 20;
+            title.SetTextColor(Color.White);
+            title.SetPadding(Dp(10), 0, Dp(10), 0);
+
+            ImageButton? specialButton = null;
+
+            switch (screen){
+                case Screen.Home: title.Text = "Hovedmeny"; break;
+
+                case Screen.Ordre: 
+                    title.Text = "Ordre";
+                    specialButton = new ImageButton(this);
+                    specialButton.SetImageResource(Resource.Drawable.plus);
+                    specialButton.SetBackgroundColor(Color.Transparent);
+                    specialButton.SetColorFilter(Color.White);
+
+                    break;
+                case Screen.Settings: title.Text = "Instillinger"; break;
+
+                default: title.Text="???????"; break;
+            }
+
+            layout.AddView(title);
+
+
+            if(specialButton is not null)
+            {
+                View spacer = new View(this);
+
+                spacer.LayoutParameters = new LinearLayout.LayoutParams(0, 0, 1f);
+
+                layout.AddView(spacer);
+
+                specialButton.LayoutParameters = new LinearLayout.LayoutParams(Dp(48), Dp(48));
+                specialButton.SetPadding(Dp(10), Dp(10), Dp(10), Dp(10));
+                specialButton.SetScaleType(ImageView.ScaleType.FitCenter);                                                                                                                                          
+                layout.AddView(specialButton);
+            }
+
+
+
+            layout.SetPadding(0, Dp(12), 0, Dp(12));
 
             return layout;
         }
