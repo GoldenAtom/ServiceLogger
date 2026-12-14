@@ -1,3 +1,5 @@
+#region imports
+
 using Android.Database.Sqlite;
 using Android.Graphics;
 using Android.Graphics.Drawables;
@@ -8,12 +10,18 @@ using Android.OS;
 using System.IO;
 using Path = System.IO.Path;
 using ColorStateList = Android.Content.Res.ColorStateList;
+using ContentValues = Android.Content.ContentValues;
+using Android.Drm;
+using System.Text.RegularExpressions;
+#endregion
 
 namespace ServiceLogger
 {
     [Activity(Label = "@string/app_name", MainLauncher = true)]
     public class MainActivity : Activity
     {
+
+        #region variable declaration
 
         // screen enum
         private enum Screen
@@ -23,7 +31,9 @@ namespace ServiceLogger
             Settings,
             Customers,
             NewOrdre,
-            NewCustomer
+            NewCustomer,
+            InspectCustomer,
+            InspectOrder
         }
 
 
@@ -39,6 +49,9 @@ namespace ServiceLogger
         //SQLite
         private SQLiteDatabase? db;
 
+        #endregion
+
+        #region init
         protected override void OnCreate(Bundle? savedInstanceState)
         {
             base.OnCreate(savedInstanceState);
@@ -107,7 +120,10 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
             showMainMenu();
 
         }
+        #endregion
 
+
+        #region helpers
 
         // ======== Math helpers n' such ===========
 
@@ -229,6 +245,96 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
         }
 
 
+        /// <summary>
+        /// Makes an input field section
+        /// </summary>
+        /// <param name="hint">The hint for the text box</param>
+        /// <param name="name">The label above the text box</param>
+        /// <param name="hintColor">Color of the hint text</param>
+        /// <returns>Returns a linear layout containing the field and a refrence to the input field</returns>
+        private (LinearLayout, EditText) MakeInputField(string hint, string name, Color hintColor)
+        {
+
+            GradientDrawable background = new GradientDrawable();
+            background.SetColor(Color.DarkGray);
+            background.SetCornerRadius(Dp(4));
+
+            LinearLayout.LayoutParams parameters = new LinearLayout.LayoutParams(-1, -2);
+            parameters.SetMargins(0, 0, 0, Dp(12));
+
+
+            EditText input = new EditText(this);
+            input.Hint = hint;
+            input.TextSize = 20;
+            input.SetTextColor(Color.White);
+            input.SetHintTextColor(hintColor);
+            input.LayoutParameters = parameters;
+            input.Background = background;
+            input.SetPadding(Dp(4), Dp(4), Dp(4), Dp(4));
+
+
+            LinearLayout layout = new LinearLayout(this);
+            layout.SetPadding(Dp(5), Dp(8), Dp(5), Dp(8));
+            layout.Orientation = Orientation.Vertical;
+
+
+            TextView text = new TextView(this);
+            text.Text = name;
+            text.TextSize = 20;
+            text.SetTextColor(Color.White);
+            text.LayoutParameters = parameters;
+
+            layout.AddView(text);
+            layout.AddView(input);
+
+            layout.SetBackgroundColor(Color.Transparent);
+
+            return (layout, input);
+        }
+
+
+        /// <summary>
+        /// Makes a linear layout to act as a button in the customer (or any) list
+        /// Terrible naming Ik, sorry future me
+        /// </summary>
+        /// <param name="name">The name of the customer</param>
+        /// <param name="even">true/false if the entry is an even number in the list for zebra striping</param>
+        /// <param name="timestamp">Unix timestamp in ms</param>
+        /// <returns>returns a linear layout</returns>
+        LinearLayout MakeLinearlayoutListButton(string name,int timestamp, bool even = false)
+        {
+            LinearLayout layout = new LinearLayout(this);
+            
+            layout.Orientation = Orientation.Horizontal;
+            layout.SetBackgroundColor(even?Color.ParseColor("#8F151B2B") :Color.Transparent);
+            layout.Clickable = true;
+
+
+            TextView timestampView = new TextView(this);
+            timestampView.Text = DateTimeOffset.FromUnixTimeMilliseconds(timestamp).ToLocalTime().ToString("dd.MM.yy");
+            layout.AddView(timestampView);
+
+            Space spacer = new Space(this);
+            spacer.LayoutParameters = new LinearLayout.LayoutParams(0, 0, 1f);
+            layout.AddView(spacer);
+
+            
+            TextView nameView = new TextView(this);
+            nameView.Text = name;
+            nameView.Gravity = GravityFlags.Right;
+            nameView.SetTextColor(Color.White);
+            layout.AddView(nameView);
+
+            layout.SetPadding(Dp(3),Dp(6),Dp(3),Dp(6));
+
+            return layout;
+        }
+
+        #endregion
+
+
+        #region screens
+
         private void showMainMenu()
         {
             //Set current page
@@ -299,12 +405,36 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
             //set current page
             CurrentScreen = Screen.Customers;
 
+            //make scrollview and container
+            ScrollView scroll = new ScrollView(this);
+            LinearLayout scrollContainer = new LinearLayout(this);
+            scrollContainer.SetBackgroundColor(Color.Transparent);
+            scrollContainer.Orientation = Orientation.Vertical;
+            scroll.AddView(scrollContainer);
+
             //base layout
             LinearLayout customerLayout = MakeBaseLayout();
+            customerLayout.AddView(scroll);
 
+            //fetch customers from db
+            using var cursor = db!.RawQuery("SELECT * FROM Customers WHERE IsDeleted = 0", null);
 
+            //iterate trough all profiles adding them to the list
+            while (cursor.MoveToNext()) {
 
-            // Add buttons and such to layout
+                string id = cursor.GetString(cursor.GetColumnIndexOrThrow("Id"))!;
+                string name = cursor.GetString(cursor.GetColumnIndexOrThrow("Name"))!;
+                int timestamp = cursor.GetInt(cursor.GetColumnIndexOrThrow("LastModified"));
+
+                LinearLayout button = MakeLinearlayoutListButton(name, timestamp, cursor.Position % 2 == 0);
+                button.Click += (s, e) =>
+                {
+                    showInspectCustomerScreen(id);
+                };
+
+                scrollContainer.AddView(button);
+
+            }
 
 
             // Set custoemrs layout as the screen
@@ -312,53 +442,11 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
 
         }
 
-
-        /// <summary>
-        /// Makes an input field section
-        /// </summary>
-        /// <param name="hint">The hint for the text box</param>
-        /// <param name="name">The label above the text box</param>
-        /// <param name="hintColor">Color of the hint text</param>
-        /// <returns>Returns a linear layout containing the field and a refrence to the input field</returns>
-        private (LinearLayout,EditText) MakeInputField(string hint,string name, Color hintColor)
+        private void showInspectCustomerScreen(string customerId)
         {
 
-            GradientDrawable background = new GradientDrawable();
-            background.SetColor(Color.DarkGray);
-            background.SetCornerRadius(Dp(4));
-
-            LinearLayout.LayoutParams parameters = new LinearLayout.LayoutParams(-1,-2);
-            parameters.SetMargins(0, 0, 0, Dp(12));
-
-
-            EditText input = new EditText(this);
-            input.Hint = hint;
-            input.TextSize = 20;
-            input.SetTextColor(Color.White);
-            input.SetHintTextColor(hintColor);
-            input.LayoutParameters = parameters;
-            input.Background = background;
-            input.SetPadding(Dp(4), Dp(4), Dp(4), Dp(4));
-
-
-            LinearLayout layout = new LinearLayout(this);
-            layout.SetPadding(Dp(5), Dp(8), Dp(5), Dp(8));
-            layout.Orientation = Orientation.Vertical;
-
-
-            TextView text = new TextView(this);
-            text.Text = name;
-            text.TextSize = 20;
-            text.SetTextColor(Color.White);
-            text.LayoutParameters = parameters;
-
-            layout.AddView(text);
-            layout.AddView(input);
-
-            layout.SetBackgroundColor (Color.Transparent);
-
-            return (layout,input);
         }
+
 
         /// <summary>
         /// Show form to register a new customer
@@ -406,13 +494,45 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
             submitButton.Click += (s, e) =>
             {
                 //Validate input
-                if (string.IsNullOrEmpty(nameInputField.Text))
+                if (string.IsNullOrEmpty(nameInputField.Text?.Trim()))
                 {
                     nameInputField.Error = "Navn er påkrevd";
                     nameInputField.RequestFocus();
                     Vibrate(120, -1);
                     return;
                 }
+
+                // name
+                string name = Regex.Replace(nameInputField.Text, @"\s+", " ").Trim();
+
+                //all other shit that may be null
+                string? phoneNumber = phoneNumberInputField.Text?.Trim();
+                string? eMail = eMailAdressInputField.Text?.Trim();
+                string? adress = adressInputField.Text?.Trim();
+                string? misc = miscInfoInputField.Text?.Trim();
+
+                ContentValues values = new ContentValues();
+                values.Put("Id",Guid.NewGuid().ToString());
+                values.Put("Name",name);
+                values.Put("PhoneNr", phoneNumber);
+                values.Put("Email", eMail);
+                values.Put("Adress", adress);
+                values.Put("Info", misc);
+                values.Put("Revision", 0);
+                values.Put("LastModified",DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
+                long result = db!.Insert("Customers", null, values);
+
+                if(result == -1)
+                {
+                    Vibrate(250, 255);
+                }
+                else
+                {
+                    showCustomersScreen();
+                }
+
+
             };
 
 
@@ -424,6 +544,10 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
 
         }
 
+        #endregion
+
+
+        #region back button
 
         private class BackCallback : Java.Lang.Object, IOnBackInvokedCallback
         {
@@ -462,6 +586,9 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
                 }
             }
         }
+        #endregion
+
+
 
     }
 }
