@@ -4,6 +4,7 @@ using Android.Graphics.Drawables;
 using Android.Views;
 using Android.Widget;
 using Android.Window;
+using Android.OS;
 using System.IO;
 using Path = System.IO.Path;
 using ColorStateList = Android.Content.Res.ColorStateList;
@@ -121,6 +122,16 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
         }
 
         // =========================================
+
+        private void Vibrate(int duration,int amplitude)
+        {
+            VibratorManager manager = (VibratorManager)GetSystemService(VibratorManagerService)!;
+
+            manager.DefaultVibrator.Vibrate(
+                VibrationEffect.CreateOneShot(duration, amplitude)
+                );
+        }
+
 
 
         /// <summary>
@@ -394,7 +405,14 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
 
             submitButton.Click += (s, e) =>
             {
-
+                //Validate input
+                if (string.IsNullOrEmpty(nameInputField.Text))
+                {
+                    nameInputField.Error = "Navn er påkrevd";
+                    nameInputField.RequestFocus();
+                    Vibrate(120, -1);
+                    return;
+                }
             };
 
 
