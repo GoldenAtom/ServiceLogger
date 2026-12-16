@@ -13,6 +13,7 @@ using ColorStateList = Android.Content.Res.ColorStateList;
 using ContentValues = Android.Content.ContentValues;
 using Android.Drm;
 using System.Text.RegularExpressions;
+using System.Runtime.Intrinsics.Arm;
 #endregion
 
 namespace ServiceLogger
@@ -201,6 +202,9 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
                     specialButton.SetImageResource(Resource.Drawable.plus);
                     specialButton.SetBackgroundColor(Color.Transparent);
                     specialButton.SetColorFilter(Color.White);
+                    specialButton.Click += (s, e) => {
+                    showNewOrderScreen();
+                    };
 
                     break;
                 case Screen.Customers:
@@ -216,6 +220,8 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
                     break;
                 case Screen.Settings: title.Text = "Instillinger"; break;
                 case Screen.NewCustomer: title.Text = "Registrer ny kunde"; break;
+                case Screen.InspectCustomer: title.Text = "Kunde Profil"; break;
+                case Screen.NewOrdre: title.Text = "Ny Ordre";break;
 
                 default: title.Text="???????"; break;
             }
@@ -301,7 +307,7 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
         /// <param name="even">true/false if the entry is an even number in the list for zebra striping</param>
         /// <param name="timestamp">Unix timestamp in ms</param>
         /// <returns>returns a linear layout</returns>
-        LinearLayout MakeLinearlayoutListButton(string name,int timestamp, bool even = false)
+        LinearLayout MakeLinearlayoutListButton(string name,long timestamp, bool even = false)
         {
             LinearLayout layout = new LinearLayout(this);
             
@@ -328,6 +334,38 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
             layout.SetPadding(Dp(3),Dp(6),Dp(3),Dp(6));
 
             return layout;
+        }
+
+        /// <summary>
+        /// Clears and populates a container with a customer list according to an optional search term
+        /// </summary>
+        /// <param name="container">The container to populate, a LinearLayout</param>
+        /// <param name="searchTerm">Optional, the search term</param>
+        private void makeCustomerListToContainer(LinearLayout container,string searchTerm = "")
+        {
+            //clear container
+            container.RemoveAllViews();
+
+            //fetch customers from db
+            using var cursor = db!.RawQuery("SELECT * FROM Customers WHERE IsDeleted = 0 AND Name LIKE ?", new string[] {$"%{searchTerm}%"});
+
+            //iterate trough all profiles adding them to the list
+            while (cursor.MoveToNext())
+            {
+
+                string id = cursor.GetString(cursor.GetColumnIndexOrThrow("Id"))!;
+                string name = cursor.GetString(cursor.GetColumnIndexOrThrow("Name"))!;
+                long timestamp = cursor.GetLong(cursor.GetColumnIndexOrThrow("LastModified"));
+
+                LinearLayout button = MakeLinearlayoutListButton(name, timestamp, cursor.Position % 2 == 0);
+                button.Click += (s, e) =>
+                {
+                    showInspectCustomerScreen(id);
+                };
+
+                container.AddView(button);
+
+            }
         }
 
         #endregion
@@ -410,41 +448,119 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
             LinearLayout scrollContainer = new LinearLayout(this);
             scrollContainer.SetBackgroundColor(Color.Transparent);
             scrollContainer.Orientation = Orientation.Vertical;
+            LinearLayout innerScrollContainer = new LinearLayout(this);
+            innerScrollContainer.SetBackgroundColor(Color.Transparent);
+            innerScrollContainer.Orientation = Orientation.Vertical;
             scroll.AddView(scrollContainer);
 
             //base layout
             LinearLayout customerLayout = MakeBaseLayout();
             customerLayout.AddView(scroll);
 
-            //fetch customers from db
-            using var cursor = db!.RawQuery("SELECT * FROM Customers WHERE IsDeleted = 0", null);
+            //search bar
+            EditText searchBar = new EditText(this);
+            searchBar.Hint = "Søk";
+            searchBar.SetTextColor(Color.White);
+            searchBar.SetSingleLine(true);
+            searchBar.SetPadding(Dp(5), Dp(5), Dp(5), Dp(12));
+            searchBar.TextChanged += (s, e) => {
+                if (string.IsNullOrWhiteSpace(searchBar.Text)) {makeCustomerListToContainer(innerScrollContainer); return; }
+                makeCustomerListToContainer(innerScrollContainer, searchBar.Text.Trim());
+            };
 
-            //iterate trough all profiles adding them to the list
-            while (cursor.MoveToNext()) {
+            scrollContainer.AddView(searchBar);
 
-                string id = cursor.GetString(cursor.GetColumnIndexOrThrow("Id"))!;
-                string name = cursor.GetString(cursor.GetColumnIndexOrThrow("Name"))!;
-                int timestamp = cursor.GetInt(cursor.GetColumnIndexOrThrow("LastModified"));
+            scrollContainer.AddView(innerScrollContainer);
 
-                LinearLayout button = MakeLinearlayoutListButton(name, timestamp, cursor.Position % 2 == 0);
-                button.Click += (s, e) =>
-                {
-                    showInspectCustomerScreen(id);
-                };
+            makeCustomerListToContainer(innerScrollContainer);
 
-                scrollContainer.AddView(button);
-
-            }
-
-
-            // Set custoemrs layout as the screen
+            // Set customers layout as the screen
             SetContentView(customerLayout);
 
         }
 
         private void showInspectCustomerScreen(string customerId)
         {
+            using var cursor = db!.RawQuery("SELECT * FROM Customers WHERE Id = ?", new string[] { customerId });
 
+
+            string? name;
+            string? phoneNr;
+            string? Email;
+            string? Adress;
+            string? Info;
+            long? lastModified;
+
+
+            if (cursor.MoveToFirst()) {
+                name = cursor.GetString(cursor.GetColumnIndexOrThrow("Name"));
+                phoneNr = cursor.GetString(cursor.GetColumnIndexOrThrow("PhoneNr"));
+                Email = cursor.GetString(cursor.GetColumnIndexOrThrow("Email"));
+                Adress = cursor.GetString(cursor.GetColumnIndexOrThrow("Adress"));
+                Info = cursor.GetString(cursor.GetColumnIndexOrThrow("Info"));
+                lastModified = cursor.GetLong(cursor.GetColumnIndexOrThrow("LastModified"));
+            } else
+            {
+                Vibrate(120, -1);
+                return;
+            }
+
+            CurrentScreen = Screen.InspectCustomer;
+
+            LinearLayout layout = MakeBaseLayout();
+
+            //make scroll stuff
+            ScrollView scroll = new ScrollView(this);
+            LinearLayout scrollcontainer = new LinearLayout(this);
+            scrollcontainer.SetBackgroundColor(Color.Transparent);
+            scroll.AddView(scrollcontainer);
+            layout.AddView(scroll);
+            scrollcontainer.Orientation = Orientation.Vertical;
+
+            TextView nameLabel = new TextView(this);
+            nameLabel.SetTextColor(Color.White);
+            nameLabel.TextSize = 35;
+            nameLabel.Text = name ?? "Noe har gått alvorlig galt her";
+            nameLabel.SetPadding(Dp(5), Dp(5), Dp(5), Dp(5));
+
+            TextView phoneLabel = new TextView(this);
+            phoneLabel.SetTextColor(Color.White);
+            phoneLabel.TextSize = 20;
+            phoneLabel.Text = "Telefon nummer: "+(string.IsNullOrWhiteSpace(phoneNr)?"N/A":phoneNr);
+            phoneLabel.SetPadding(Dp(5), Dp(5), Dp(5), Dp(5));
+
+            TextView emalLabel = new TextView(this);
+            emalLabel.SetTextColor(Color.White);
+            emalLabel.TextSize = 20;
+            emalLabel.Text = "E-post: "+(string.IsNullOrWhiteSpace(Email)?"N/A":Email);
+            emalLabel.SetPadding(Dp(5), Dp(5), Dp(5), Dp(5));
+
+            TextView adressLabel = new TextView(this);
+            adressLabel.SetTextColor(Color.White);
+            adressLabel.TextSize = 20;
+            adressLabel.Text = "Adresse: "+(string.IsNullOrWhiteSpace(Adress)?"N/A":Adress);
+            adressLabel.SetPadding(Dp(5), Dp(5), Dp(5), Dp(5));
+
+            TextView infoLabel = new TextView(this);
+            infoLabel.SetTextColor(Color.White);
+            infoLabel.TextSize = 20;
+            infoLabel.Text ="Diverse Info: "+(string.IsNullOrWhiteSpace(Info)?"N/A":Info);
+            infoLabel.SetPadding(Dp(5), Dp(5), Dp(5), Dp(5));
+
+            TextView timestampLabel = new TextView(this);
+            timestampLabel.SetTextColor(Color.White);
+            timestampLabel.TextSize = 18;
+            timestampLabel.Text = "Sist forandret: "+(lastModified is not null ? DateTimeOffset.FromUnixTimeMilliseconds(lastModified.Value).ToLocalTime().ToString("dd.MM.yy") : "Noe har gått relativt galt her");
+            timestampLabel.SetPadding(Dp(5), Dp(5), Dp(5), Dp(5));
+
+            scrollcontainer.AddView(nameLabel);
+            scrollcontainer.AddView(phoneLabel);
+            scrollcontainer.AddView(emalLabel);
+            scrollcontainer.AddView(adressLabel);
+            scrollcontainer.AddView(infoLabel);
+            scrollcontainer.AddView(timestampLabel);
+
+            SetContentView(layout);
         }
 
 
@@ -544,6 +660,14 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
 
         }
 
+        private void showNewOrderScreen()
+        {
+            //set the current page
+            CurrentScreen = Screen.NewOrdre;
+
+            LinearLayout layout = MakeBaseLayout();
+        }
+
         #endregion
 
 
@@ -578,8 +702,12 @@ FOREIGN KEY (OrderId) REFERENCES Orders(Id)
                     case Screen.Ordre:
                         main.showMainMenu();
                         break;
+                    case Screen.InspectCustomer:
                     case Screen.NewCustomer:
                         main.showCustomersScreen();
+                        break;
+                    case Screen.NewOrdre:
+                        main.showOrdreScreen();
                         break;
                     default:
                         break;
